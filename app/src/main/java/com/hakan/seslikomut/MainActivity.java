@@ -10,27 +10,33 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
     private static final Locale TR = new Locale("tr", "TR");
     private static final List<String> DOLGU = Arrays.asList(
             "aç", "açar", "misin", "gir", "girer", "başlat", "çal",
-            "lütfen", "bana", "şu", "ya", "jarvis", "asistan");
+            "lütfen", "bana", "şu", "ya", "asistan");
+    private static final Pattern YENI_AD = Pattern.compile(
+            "(?:adın|adını|ismin|ismini) (.+) (?:yap|olsun)$");
+    private static MainActivity son;
     private boolean hazir;
+    private EditText kutu;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Button button = new Button(this);
-        button.setText("KONUŞ");
-        button.setTextSize(32);
-        button.setOnClickListener(v -> dinle());
-        setContentView(button);
+        son = this;
+        menuKur();
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -40,16 +46,53 @@ public class MainActivity extends Activity {
             return;
         }
         if (!Settings.canDrawOverlays(this)) {
-            mesaj("Sesli Komut için 'Üstte göster' iznini aç, sonra uygulamaya dön");
+            mesaj("'Üstte göster' iznini aç, sonra uygulamaya dön");
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName())));
             finish();
             return;
         }
         hazir = true;
-        startForegroundService(
-                new Intent(this, DinlemeServisi.class).setAction("dur"));
-        if (state == null) dinle();
+        boolean menuden = Intent.ACTION_MAIN.equals(getIntent().getAction());
+        startForegroundService(new Intent(this, DinlemeServisi.class)
+                .setAction(menuden ? "devam" : "dur"));
+        if (!menuden && state == null) dinle();
+    }
+
+    private void menuKur() {
+        LinearLayout ekran = new LinearLayout(this);
+        ekran.setOrientation(LinearLayout.VERTICAL);
+        ekran.setPadding(48, 96, 48, 48);
+
+        TextView baslik = new TextView(this);
+        baslik.setText("Uyandırma ismi (farklı söylenişleri virgülle ayır)");
+        baslik.setTextSize(18);
+
+        kutu = new EditText(this);
+        kutu.setText(Isim.oku(this));
+
+        Button kaydet = new Button(this);
+        kaydet.setText("KAYDET");
+        kaydet.setOnClickListener(v -> {
+            String yeni = kutu.getText().toString().trim();
+            if (yeni.length() < 3) {
+                mesaj("İsim en az 3 harf olmalı");
+                return;
+            }
+            Isim.yaz(this, yeni);
+            mesaj("Kaydedildi");
+        });
+
+        Button konus = new Button(this);
+        konus.setText("KONUŞ");
+        konus.setTextSize(32);
+        konus.setOnClickListener(v -> dinle());
+
+        ekran.addView(baslik);
+        ekran.addView(kutu);
+        ekran.addView(kaydet);
+        ekran.addView(konus);
+        setContentView(ekran);
     }
 
     @Override
@@ -65,18 +108,20 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (hazir) {
-            try {
-                startService(
-                        new Intent(this, DinlemeServisi.class).setAction("devam"));
-            } catch (Exception e) {
-                mesaj("Dinleme başlatılamadı");
-            }
-        }
+        if (hazir && son == this) servis("devam");
         super.onDestroy();
     }
 
+    private void servis(String is) {
+        try {
+            startService(new Intent(this, DinlemeServisi.class).setAction(is));
+        } catch (Exception e) {
+            mesaj("Dinleme servisine ulaşılamadı");
+        }
+    }
+
     private void dinle() {
+        if (hazir) servis("dur");
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -106,8 +151,17 @@ public class MainActivity extends Activity {
     private void calistir(String soylenen) {
         String temiz = soylenen.toLowerCase(TR)
                 .replaceAll("['’]\\p{L}+", "")
-                .replaceAll("[?!,]", "").trim();
+                .replaceAll("[?!,.](?=\\s|$)", "").trim();
 
+        Matcher m = YENI_AD.matcher(temiz);
+        if (m.find() && m.group(1).length() >= 3) {
+            Isim.yaz(this, m.group(1));
+            mesaj("Yeni adım: " + m.group(1));
+            return;
+        }
+
+        List<String> adlar = Arrays.asList(
+                Isim.oku(this).toLowerCase(TR).split("\\s*,\\s*"));
         List<String> kelimeler = new ArrayList<>();
         boolean youtube = false, google = false, ara = false, site = false;
         for (String k : temiz.split("\\s+")) {
@@ -116,7 +170,7 @@ public class MainActivity extends Activity {
             else if (s.equals("google")) google = true;
             else if (s.equals("ara")) ara = true;
             else if (s.startsWith("site")) site = true;
-            else if (!DOLGU.contains(k)) kelimeler.add(k);
+            else if (!DOLGU.contains(k) && !adlar.contains(k)) kelimeler.add(k);
         }
         String kalan = String.join(" ", kelimeler);
 
