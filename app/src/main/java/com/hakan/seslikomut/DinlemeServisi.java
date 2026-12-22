@@ -91,8 +91,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
 
     private void kontrol(String duyulan) {
         if (ses == null) return;
-        if (duyulan.contains("jarvis") || duyulan.contains("carvis")
-                || duyulan.contains("asistan")) {
+        if (Isim.uyandiMi(this, duyulan)) {
             bekle = true;
             durdur();
             startActivity(new Intent(this, MainActivity.class).addFlags(
