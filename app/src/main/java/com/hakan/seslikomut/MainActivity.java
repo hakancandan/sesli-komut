@@ -1,11 +1,13 @@
 package com.hakan.seslikomut;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.widget.Button;
 import android.widget.Toast;
@@ -18,7 +20,8 @@ public class MainActivity extends Activity {
     private static final Locale TR = new Locale("tr", "TR");
     private static final List<String> DOLGU = Arrays.asList(
             "aç", "açar", "misin", "gir", "girer", "başlat", "çal",
-            "lütfen", "bana", "şu", "ya");
+            "lütfen", "bana", "şu", "ya", "jarvis", "asistan");
+    private boolean hazir;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -28,7 +31,49 @@ public class MainActivity extends Activity {
         button.setTextSize(32);
         button.setOnClickListener(v -> dinle());
         setContentView(button);
+
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{
+                    Manifest.permission.RECORD_AUDIO,
+                    Manifest.permission.POST_NOTIFICATIONS}, 2);
+            return;
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            mesaj("Sesli Komut için 'Üstte göster' iznini aç, sonra uygulamaya dön");
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+            finish();
+            return;
+        }
+        hazir = true;
+        startForegroundService(
+                new Intent(this, DinlemeServisi.class).setAction("dur"));
         if (state == null) dinle();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] izin, int[] sonuc) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+            recreate();
+        } else {
+            mesaj("Mikrofon izni gerekli");
+            finish();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (hazir) {
+            try {
+                startService(
+                        new Intent(this, DinlemeServisi.class).setAction("devam"));
+            } catch (Exception e) {
+                mesaj("Dinleme başlatılamadı");
+            }
+        }
+        super.onDestroy();
     }
 
     private void dinle() {
@@ -45,10 +90,13 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
-        if (req != 1 || res != RESULT_OK || data == null) return;
-        ArrayList<String> sonuc =
-                data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-        if (sonuc != null && !sonuc.isEmpty()) calistir(sonuc.get(0));
+        if (req != 1) return;
+        if (res == RESULT_OK && data != null) {
+            ArrayList<String> sonuc =
+                    data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (sonuc != null && !sonuc.isEmpty()) calistir(sonuc.get(0));
+        }
+        finish();
     }
 
     private static String sade(String s) {
@@ -68,7 +116,7 @@ public class MainActivity extends Activity {
             else if (s.equals("google")) google = true;
             else if (s.equals("ara")) ara = true;
             else if (s.startsWith("site")) site = true;
-            else if (!DOLGU.contains(s)) kelimeler.add(k);
+            else if (!DOLGU.contains(k)) kelimeler.add(k);
         }
         String kalan = String.join(" ", kelimeler);
 
@@ -106,13 +154,11 @@ public class MainActivity extends Activity {
             return;
         }
         startActivity(pm.getLaunchIntentForPackage(paket));
-        finish();
     }
 
     private void adres(String url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-            finish();
         } catch (Exception e) {
             mesaj("Açılamadı");
         }
