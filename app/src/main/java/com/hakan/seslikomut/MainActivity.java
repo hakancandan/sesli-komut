@@ -28,6 +28,8 @@ public class MainActivity extends Activity {
             "lütfen", "bana", "şu", "ya", "asistan");
     private static final Pattern YENI_AD = Pattern.compile(
             "(?:adın|adını|ismin|ismini) (.+) (?:yap|olsun)$");
+    private static final Pattern YENI_HITAP = Pattern.compile(
+            "bana (.+) (?:de|diye seslen|diye hitap et)$");
     private static MainActivity son;
     private boolean hazir;
     private EditText kutu;
@@ -56,7 +58,11 @@ public class MainActivity extends Activity {
         boolean menuden = Intent.ACTION_MAIN.equals(getIntent().getAction());
         startForegroundService(new Intent(this, DinlemeServisi.class)
                 .setAction(menuden ? "devam" : "dur"));
-        if (!menuden && state == null) dinle();
+        if (!menuden && state == null) {
+            Ses.soyle(this, "Buyur " + Ses.hitap(this), () -> {
+                if (son == this && !isFinishing()) dinle();
+            });
+        }
     }
 
     private void menuKur() {
@@ -71,16 +77,25 @@ public class MainActivity extends Activity {
         kutu = new EditText(this);
         kutu.setText(Isim.oku(this));
 
+        TextView baslik2 = new TextView(this);
+        baslik2.setText("Sana nasıl seslensin?");
+        baslik2.setTextSize(18);
+
+        EditText hitapKutu = new EditText(this);
+        hitapKutu.setText(Ses.hitap(this));
+
         Button kaydet = new Button(this);
         kaydet.setText("KAYDET");
         kaydet.setOnClickListener(v -> {
             String yeni = kutu.getText().toString().trim();
-            if (yeni.length() < 3) {
-                mesaj("İsim en az 3 harf olmalı");
+            String hitap = hitapKutu.getText().toString().trim();
+            if (yeni.length() < 3 || hitap.isEmpty()) {
+                mesaj("İsim en az 3 harf olmalı, hitap boş olmamalı");
                 return;
             }
             Isim.yaz(this, yeni);
-            mesaj("Kaydedildi");
+            Ses.hitapYaz(this, hitap);
+            cevap("Kaydettim " + hitap);
         });
 
         Button konus = new Button(this);
@@ -90,6 +105,8 @@ public class MainActivity extends Activity {
 
         ekran.addView(baslik);
         ekran.addView(kutu);
+        ekran.addView(baslik2);
+        ekran.addView(hitapKutu);
         ekran.addView(kaydet);
         ekran.addView(konus);
         setContentView(ekran);
@@ -148,15 +165,32 @@ public class MainActivity extends Activity {
         return s.toLowerCase(TR).replace('ı', 'i').replace(" ", "");
     }
 
+    private static String basHarf(String s) {
+        StringBuilder b = new StringBuilder();
+        for (String k : s.trim().split("\\s+")) {
+            if (b.length() > 0) b.append(' ');
+            b.append(k.substring(0, 1).toUpperCase(TR)).append(k.substring(1));
+        }
+        return b.toString();
+    }
+
     private void calistir(String soylenen) {
         String temiz = soylenen.toLowerCase(TR)
                 .replaceAll("['’]\\p{L}+", "")
                 .replaceAll("[?!,.](?=\\s|$)", "").trim();
 
+        Matcher h = YENI_HITAP.matcher(temiz);
+        if (h.find()) {
+            String hitap = basHarf(h.group(1));
+            Ses.hitapYaz(this, hitap);
+            cevap("Tamam " + hitap);
+            return;
+        }
+
         Matcher m = YENI_AD.matcher(temiz);
         if (m.find() && m.group(1).length() >= 3) {
             Isim.yaz(this, m.group(1));
-            mesaj("Yeni adım: " + m.group(1));
+            cevap("Tamam " + Ses.hitap(this) + ", adımı değiştirdim");
             return;
         }
 
@@ -173,52 +207,3 @@ public class MainActivity extends Activity {
             else if (!DOLGU.contains(k) && !adlar.contains(k)) kelimeler.add(k);
         }
         String kalan = String.join(" ", kelimeler);
-
-        if (youtube && !kalan.isEmpty()) {
-            adres("https://www.youtube.com/results?search_query=" + Uri.encode(kalan));
-        } else if (kalan.contains(".com")) {
-            adres("https://" + kalan.replace(" ", ""));
-        } else if ((google && ara) || site) {
-            adres("https://www.google.com/search?q=" + Uri.encode(kalan));
-        } else {
-            String ad = youtube ? "youtube" : google ? "google" : kalan;
-            uygulamaAc(ad, soylenen);
-        }
-    }
-
-    private void uygulamaAc(String ad, String soylenen) {
-        String aranan = sade(ad);
-        PackageManager pm = getPackageManager();
-        Intent ana = new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER);
-        String paket = null;
-        int enUzun = 0;
-        for (ResolveInfo r : pm.queryIntentActivities(ana, 0)) {
-            String etiket = sade(r.loadLabel(pm).toString());
-            boolean uyar = aranan.equals(etiket)
-                    || (etiket.length() >= 3 && aranan.startsWith(etiket)
-                        && aranan.length() - etiket.length() <= 3);
-            if (uyar && etiket.length() > enUzun) {
-                paket = r.activityInfo.packageName;
-                enUzun = etiket.length();
-            }
-        }
-        if (paket == null) {
-            mesaj("Anlamadım: " + soylenen);
-            return;
-        }
-        startActivity(pm.getLaunchIntentForPackage(paket));
-    }
-
-    private void adres(String url) {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (Exception e) {
-            mesaj("Açılamadı");
-        }
-    }
-
-    private void mesaj(String m) {
-        Toast.makeText(this, m, Toast.LENGTH_LONG).show();
-    }
-}
