@@ -14,6 +14,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Turkce ses modeli
+        run: |
+          curl -fL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip
+          unzip -q model.zip
+          mkdir -p app/src/main/assets
+          mv vosk-model-small-tr-0.3 app/src/main/assets/model-tr
+          echo tr-0.3 > app/src/main/assets/model-tr/uuid
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v6
         with:
