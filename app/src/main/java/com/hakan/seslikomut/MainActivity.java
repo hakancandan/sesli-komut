@@ -207,3 +207,61 @@ public class MainActivity extends Activity {
             else if (!DOLGU.contains(k) && !adlar.contains(k)) kelimeler.add(k);
         }
         String kalan = String.join(" ", kelimeler);
+                if (youtube && !kalan.isEmpty()) {
+            adres("https://www.youtube.com/results?search_query=" + Uri.encode(kalan));
+        } else if (kalan.contains(".com")) {
+            adres("https://" + kalan.replace(" ", ""));
+        } else if ((google && ara) || site) {
+            adres("https://www.google.com/search?q=" + Uri.encode(kalan));
+        } else {
+            String ad = youtube ? "youtube" : google ? "google" : kalan;
+            uygulamaAc(ad);
+        }
+    }
+
+    private void uygulamaAc(String ad) {
+        String aranan = sade(ad);
+        PackageManager pm = getPackageManager();
+        Intent ana = new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER);
+        String paket = null;
+        String bulunan = "";
+        int enUzun = 0;
+        for (ResolveInfo r : pm.queryIntentActivities(ana, 0)) {
+            String gorunen = r.loadLabel(pm).toString();
+            String etiket = sade(gorunen);
+            boolean uyar = aranan.equals(etiket)
+                    || (etiket.length() >= 3 && aranan.startsWith(etiket)
+                        && aranan.length() - etiket.length() <= 3);
+            if (uyar && etiket.length() > enUzun) {
+                paket = r.activityInfo.packageName;
+                bulunan = gorunen;
+                enUzun = etiket.length();
+            }
+        }
+        if (paket == null) {
+            cevap("Anlayamadım " + Ses.hitap(this));
+            return;
+        }
+        cevap(bulunan + " açılıyor " + Ses.hitap(this));
+        startActivity(pm.getLaunchIntentForPackage(paket));
+    }
+
+    private void adres(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            cevap("Açıyorum " + Ses.hitap(this));
+        } catch (Exception e) {
+            cevap("Açamadım " + Ses.hitap(this));
+        }
+    }
+
+    private void cevap(String metin) {
+        mesaj(metin);
+        Ses.soyle(this, metin, null);
+    }
+
+    private void mesaj(String m) {
+        Toast.makeText(this, m, Toast.LENGTH_LONG).show();
+    }
+}
