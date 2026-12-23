@@ -2,13 +2,16 @@ package com.hakan.seslikomut;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
@@ -29,11 +32,15 @@ import java.util.List;
 public class MainActivity extends Activity {
     private LinearLayout ekran;
     private String sayfa = "ana";
+    private Uri cekilen;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (state != null) sayfa = state.getString("sayfa", "ana");
+        if (state != null) {
+            sayfa = state.getString("sayfa", "ana");
+            cekilen = state.getParcelable("cekilen");
+        }
         ciz();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -47,6 +54,7 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putString("sayfa", sayfa);
+        state.putParcelable("cekilen", cekilen);
     }
 
     @Override
@@ -190,6 +198,14 @@ public class MainActivity extends Activity {
         kaydirma.addView(dokum);
         ana.addView(kaydirma, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        TextView ek = new TextView(this);
+        ek.setText("📷 Fotoğraf hazır: sorunu yaz veya söyle   ✕");
+        ek.setTextColor(Ayar.renk(this));
+        ek.setGravity(Gravity.CENTER);
+        ek.setPadding(0, dp(6), 0, dp(8));
+        ek.setOnClickListener(v -> Gunluk.resim(null));
+        ana.addView(ek);
+
         LinearLayout alt = new LinearLayout(this);
         alt.setGravity(Gravity.CENTER_VERTICAL);
         EditText giris = new EditText(this);
@@ -202,7 +218,10 @@ public class MainActivity extends Activity {
         giris.setBackground(yuvarlak(0xFF06131F));
         Runnable gonder = () -> {
             String metin = giris.getText().toString().trim();
-            if (metin.isEmpty()) return;
+            if (metin.isEmpty()) {
+                if (Gunluk.resim == null) return;
+                metin = Ayar.sec(this, "Bu fotoğrafta ne var?", "What is in this photo?");
+            }
             if (!hazirMi()) {
                 mesaj("Önce Ayarlar'dan izinleri ver");
                 return;
@@ -215,21 +234,29 @@ public class MainActivity extends Activity {
             gonder.run();
             return true;
         });
+        TextView galeri = simge("🖼", this::galeridenSec);
+        alt.addView(galeri, new LinearLayout.LayoutParams(dp(44), dp(52)));
         alt.addView(giris, new LinearLayout.LayoutParams(0, dp(52), 1));
         TextView ok = simge("➤", gonder);
         ok.setBackground(yuvarlak(0xFF06131F));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
-        lp.leftMargin = dp(8);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        lp.leftMargin = dp(6);
         alt.addView(ok, lp);
+        TextView kamera = simge("📷", this::fotografCek);
+        kamera.setBackground(yuvarlak(0xFF06131F));
+        LinearLayout.LayoutParams lk = new LinearLayout.LayoutParams(dp(48), dp(48));
+        lk.leftMargin = dp(6);
+        alt.addView(kamera, lk);
         TextView mikrofon = simge("🎤", this::konus);
         mikrofon.setBackground(yuvarlak(Ayar.renk(this)));
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(dp(60), dp(60));
-        lp2.leftMargin = dp(8);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(dp(56), dp(56));
+        lp2.leftMargin = dp(6);
         alt.addView(mikrofon, lp2);
         ana.addView(alt);
         yerlestir(ana);
 
         Runnable yenile = () -> {
+            ek.setVisibility(Gunluk.resim == null ? View.GONE : View.VISIBLE);
             durum.setText(hazirMi() ? Gunluk.durum : "İZİN GEREKLİ");
             reaktor.guc(Gunluk.durum.equals("DİNLİYOR") ? 3f
                     : Gunluk.durum.equals("KONUŞUYOR") ? 4f
@@ -251,6 +278,62 @@ public class MainActivity extends Activity {
         };
         Gunluk.dinleyen = yenile;
         yenile.run();
+    }
+
+    private void galeridenSec() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT)
+                    .setType("image/*"), 10);
+        } catch (Exception e) {
+            mesaj("Galeri açılamadı");
+        }
+    }
+
+    private void fotografCek() {
+        try {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Images.Media.DISPLAY_NAME,
+                    "athena_" + System.currentTimeMillis() + ".jpg");
+            v.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            cekilen = Build.VERSION.SDK_INT >= 29 ? getContentResolver()
+                    .insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) : null;
+            Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            if (cekilen != null) {
+                i.putExtra(MediaStore.EXTRA_OUTPUT, cekilen)
+                        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            }
+            startActivityForResult(i, 11);
+        } catch (Exception e) {
+            mesaj("Kamera açılamadı");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int istek, int sonuc, Intent veri) {
+        super.onActivityResult(istek, sonuc, veri);
+        if (istek != 10 && istek != 11) return;
+        if (sonuc != RESULT_OK) {
+            if (istek == 11 && cekilen != null) {
+                getContentResolver().delete(cekilen, null, null);
+            }
+            return;
+        }
+        Uri u = istek == 11 ? cekilen : veri == null ? null : veri.getData();
+        if (u == null) {
+            // Eski sürümlerde kamera yalnızca küçük resim döndürür.
+            Object kucuk = veri == null || veri.getExtras() == null ? null
+                    : veri.getExtras().get("data");
+            if (kucuk instanceof Bitmap) Gunluk.resim(Resim.kodla((Bitmap) kucuk));
+            return;
+        }
+        new Thread(() -> {
+            try {
+                String r = Resim.hazirla(getApplicationContext(), u);
+                runOnUiThread(() -> Gunluk.resim(r));
+            } catch (Exception e) {
+                runOnUiThread(() -> mesaj("Fotoğraf okunamadı"));
+            }
+        }).start();
     }
 
     private void konus() {

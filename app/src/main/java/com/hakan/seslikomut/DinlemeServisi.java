@@ -202,7 +202,22 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     }
 
     private void isle(String metin) {
-        Gunluk.ekle(true, metin);
+        String resim = Gunluk.resim;
+        Gunluk.ekle(true, resim == null ? metin : "📷 " + metin);
+        if (resim != null) {
+            Gunluk.resim(null);
+            if (!Zeka.acik(this)) {
+                soyle("Fotoğraf için yapay zeka anahtarı gerekli");
+                return;
+            }
+            tanimaKapat();
+            Gunluk.durum("DÜŞÜNÜYOR");
+            int bu = ++tur;
+            Zeka.resimSor(this, metin, resim, soz -> {
+                if (bu == tur) soyle(soz);
+            });
+            return;
+        }
         String istek = metin;
         String rutin = Komut.onayBekliyor() ? null : Rutin.bul(this, istek);
         if (rutin != null && !Zeka.acik(this)) {

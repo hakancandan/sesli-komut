@@ -19,6 +19,13 @@ public class Gunluk {
     static String durum = "HAZIR";
     static Runnable dinleyen;
     static boolean ekranAcik;
+    /** Sıradaki soruya eklenecek fotoğraf (base64 JPEG). */
+    static String resim;
+
+    static void resim(String yeni) {
+        resim = yeni;
+        haber();
+    }
 
     static void ekle(boolean benim, String metin) {
         satirlar.add(new Satir(benim, metin));

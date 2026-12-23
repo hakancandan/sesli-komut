@@ -7,6 +7,7 @@ Samsung Galaxy S21 FE için Türkçe, eller serbest sesli asistan.
 - Gemini (veya Claude) ile serbest cümleleri anlama
 - Ekranda dokunma, kaydırma, yazma (Erişilebilirlik izniyle)
 - Ayar sayfaları, ses, fener, alarm, zamanlayıcı
+- Kamera veya galeriden fotoğraf hakkında soru sorma (fotoğraf yapay zekaya gönderilir)
 - Rutinler, hologram ekran, renk temaları, hızlı ayarlar düğmesi
 
 ## Kurulum
