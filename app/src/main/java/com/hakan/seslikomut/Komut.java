@@ -21,7 +21,8 @@ public class Komut {
     private static final List<String> RISKLI = Arrays.asList(
             "sil", "satın", "öde", "onayla", "gönder", "delete", "buy", "pay",
             "confirm", "send", "paylaş", "share", "transfer", "havale", "sesli ara",
-            "görüntülü", "call", "kaldır", "remove", "install", "yükle");
+            "görüntülü", "call", "kaldır", "remove", "install", "yükle", "sıfırla",
+            "fabrika", "reset", "erase", "devre dışı", "disable");
     private static final Pattern YENI_AD = Pattern.compile(
             "(?:(?:adın|adını|ismin|ismini) (.+) (?:yap|olsun)|your name is (.+))$");
     private static final Pattern YENI_HITAP = Pattern.compile(
@@ -105,8 +106,11 @@ public class Komut {
             return Ayar.sec(c, "Adımı değiştirdim ", "Name changed ") + h;
         }
 
-        // Uzun, serbest cümleler doğrudan yapay zekaya gider.
-        if (Zeka.acik(c) && temiz.split("\\s+").length > 4) return null;
+        // Yapay zeka açıkken yalnızca anlık gezinme komutları telefonda kalır.
+        if (Zeka.acik(c) && !temiz.matches("geri( dön| git)?|ana (ekran|sayfa)(a)?( dön| git)?"
+                + "|aşağı( kaydır| in)?|yukarı( kaydır| çık)?|sola kaydır|sağa kaydır")) {
+            return null;
+        }
 
         ErisimServisi e = ErisimServisi.aktif;
         int global = 0;
