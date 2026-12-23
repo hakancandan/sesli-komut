@@ -7,20 +7,39 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.PixelFormat;
 import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.view.Gravity;
+import android.view.WindowManager;
 import android.widget.Toast;
+import java.util.ArrayList;
 import org.vosk.Model;
 import org.vosk.Recognizer;
 import org.vosk.android.RecognitionListener;
 import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
 
+/**
+ * İki durum: isim bekleme (Vosk) ve sohbet (Android ses tanıma).
+ * Sohbette 5 saniye konuşma olmazsa isim beklemeye döner.
+ */
 public class DinlemeServisi extends Service implements RecognitionListener {
+    private static final long SESSIZLIK = 5000;
+
+    private final Handler ana = new Handler(Looper.getMainLooper());
     private Model model;
     private Recognizer rec;
     private SpeechService ses;
-    private boolean bekle;
+    private SpeechRecognizer tanima;
+    private ReaktorView reaktor;
+    private boolean sohbet;
+    private int tur;
 
     @Override
     public void onCreate() {
@@ -44,7 +63,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         StorageService.unpack(this, "model-tr", "model",
                 m -> {
                     model = m;
-                    basla();
+                    if (!sohbet) isimBekle();
                 },
                 e -> mesaj("Ses modeli yüklenemedi: " + e.getMessage()));
     }
@@ -53,21 +72,19 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String is = intent == null ? "" : String.valueOf(intent.getAction());
         if (is.equals("kapat")) {
-            bekle = true;
-            durdur();
             stopSelf();
-        } else if (is.equals("dur")) {
-            bekle = true;
-            durdur();
-        } else if (is.equals("devam")) {
-            bekle = false;
-            basla();
+        } else if (is.equals("konus")) {
+            sohbetBaslat();
         }
         return START_NOT_STICKY;
     }
 
-    private void basla() {
-        if (model == null || bekle || ses != null) return;
+    private void isimBekle() {
+        sohbet = false;
+        tur++;
+        tanimaKapat();
+        panelGizle();
+        if (model == null || ses != null) return;
         try {
             rec = new Recognizer(model, 16000.0f);
             ses = new SpeechService(rec, 16000.0f);
@@ -77,7 +94,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         }
     }
 
-    private void durdur() {
+    private void voskKapat() {
         if (ses != null) {
             ses.stop();
             ses.shutdown();
@@ -89,14 +106,108 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         }
     }
 
-    private void kontrol(String duyulan) {
-        if (ses == null) return;
-        if (Isim.uyandiMi(this, duyulan)) {
-            bekle = true;
-            durdur();
-            startActivity(new Intent(this, MainActivity.class).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    private void sohbetBaslat() {
+        if (sohbet) return;
+        sohbet = true;
+        voskKapat();
+        panelGoster();
+        soyle(Ayar.sec(this, "Buyur ", "Yes ") + Ses.hitap(this));
+    }
+
+    /** Önce konuşur, bitince dinler; kendi sesini komut sanmaz. */
+    private void soyle(String metin) {
+        int bu = ++tur;
+        tanimaKapat();
+        if (reaktor != null) reaktor.guc(2.5f);
+        Ses.soyle(this, metin, () -> {
+            if (bu == tur && sohbet) dinle();
+        });
+    }
+
+    private void dinle() {
+        tanimaKapat();
+        if (reaktor != null) reaktor.guc(1f);
+        int bu = ++tur;
+        Runnable zamanAsimi = () -> {
+            if (bu == tur) isimBekle();
+        };
+        tanima = SpeechRecognizer.createSpeechRecognizer(this);
+        tanima.setRecognitionListener(new android.speech.RecognitionListener() {
+            @Override public void onBeginningOfSpeech() {
+                ana.removeCallbacks(zamanAsimi);
+                if (reaktor != null) reaktor.guc(4f);
+            }
+            @Override public void onResults(Bundle b) {
+                if (bu != tur) return;
+                ana.removeCallbacks(zamanAsimi);
+                ArrayList<String> s =
+                        b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (s == null || s.isEmpty()) {
+                    isimBekle();
+                    return;
+                }
+                String komut = s.get(0).toLowerCase(Ayar.yerel(DinlemeServisi.this)).trim();
+                if (komut.matches("kapat|tamam bu kadar|dinlemeyi bırak|stop|that is all")) {
+                    isimBekle();
+                    return;
+                }
+                soyle(Komut.calistir(DinlemeServisi.this, s.get(0)));
+            }
+            @Override public void onError(int hata) {
+                if (bu != tur) return;
+                ana.removeCallbacks(zamanAsimi);
+                isimBekle();
+            }
+            @Override public void onReadyForSpeech(Bundle b) { }
+            @Override public void onRmsChanged(float v) { }
+            @Override public void onBufferReceived(byte[] b) { }
+            @Override public void onEndOfSpeech() { }
+            @Override public void onPartialResults(Bundle b) { }
+            @Override public void onEvent(int t, Bundle b) { }
+        });
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,
+                Ayar.sec(this, "tr-TR", "en-US"));
+        tanima.startListening(i);
+        ana.postDelayed(zamanAsimi, SESSIZLIK);
+    }
+
+    private void tanimaKapat() {
+        if (tanima != null) {
+            tanima.destroy();
+            tanima = null;
         }
+    }
+
+    private void panelGoster() {
+        if (reaktor != null) return;
+        int boy = (int) (140 * getResources().getDisplayMetrics().density);
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(boy, boy,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        lp.y = boy / 2;
+        lp.alpha = .8f;
+        reaktor = new ReaktorView(this);
+        try {
+            getSystemService(WindowManager.class).addView(reaktor, lp);
+        } catch (Exception e) {
+            reaktor = null;
+        }
+    }
+
+    private void panelGizle() {
+        if (reaktor == null) return;
+        getSystemService(WindowManager.class).removeView(reaktor);
+        reaktor = null;
+    }
+
+    private void kontrol(String duyulan) {
+        if (ses != null && Isim.uyandiMi(this, duyulan)) sohbetBaslat();
     }
 
     @Override public void onPartialResult(String s) { kontrol(s); }
@@ -111,7 +222,11 @@ public class DinlemeServisi extends Service implements RecognitionListener {
 
     @Override
     public void onDestroy() {
-        durdur();
+        tur++;
+        sohbet = false;
+        voskKapat();
+        tanimaKapat();
+        panelGizle();
         super.onDestroy();
     }
 
