@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.EditText;
@@ -88,6 +89,18 @@ public class MainActivity extends Activity {
             Isim.yaz(this, i);
             Ses.hitapYaz(this, h);
             mesaj("Kaydedildi");
+        });
+
+        yazi("Yapay zeka anahtarı: " + (Zeka.acik(this) ? "kayıtlı" : "yok"));
+        EditText anahtar = kutu("");
+        anahtar.setHint("Anahtarı buraya yapıştır");
+        anahtar.setHintTextColor(0xFF607080);
+        anahtar.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        dugme("ANAHTARI KAYDET (boş = yapay zekayı kapat)", () -> {
+            Ayar.al(this).edit()
+                    .putString("anahtar", anahtar.getText().toString().trim()).apply();
+            recreate();
         });
 
         dugme("Dil: " + Ayar.sec(this, "Türkçe", "English"), () -> {

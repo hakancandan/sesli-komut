@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -19,7 +20,8 @@ public class Komut {
             "bana", "şu", "ya", "asistan", "open", "please", "play", "start", "go", "to");
     private static final List<String> RISKLI = Arrays.asList(
             "sil", "satın", "öde", "onayla", "gönder", "delete", "buy", "pay",
-            "confirm", "send");
+            "confirm", "send", "paylaş", "share", "transfer", "havale", "sesli ara",
+            "görüntülü", "call", "kaldır", "remove", "install", "yükle");
     private static final Pattern YENI_AD = Pattern.compile(
             "(?:(?:adın|adını|ismin|ismini) (.+) (?:yap|olsun)|your name is (.+))$");
     private static final Pattern YENI_HITAP = Pattern.compile(
@@ -29,9 +31,50 @@ public class Komut {
     private static final Pattern YAZ = Pattern.compile(
             "^(?:(?:şunu yaz|type|write) (.+)|(.+) yaz)$");
 
-    private static String onayBekleyen;
+    private static Runnable onayBekleyen;
+    static String sonYazilan = "";
 
-    /** Komutu yapar, söylenecek cevabı döndürür. */
+    static boolean onayBekliyor() {
+        return onayBekleyen != null;
+    }
+
+    static void iptal() {
+        onayBekleyen = null;
+        sonYazilan = "";
+    }
+
+    static String onayIste(Context c, String soru, Runnable is) {
+        onayBekleyen = is;
+        return soru + Ayar.sec(c, " Evet de.", " Say yes.");
+    }
+
+    /** Dokunduysa null; aksi halde söylenecek soru veya hata. */
+    static String guvenliDokun(Context c, String hedef, String aciklama) {
+        ErisimServisi e = ErisimServisi.aktif;
+        Locale y = Ayar.yerel(c);
+        AccessibilityNodeInfo n = e == null ? null : e.hedefBul(hedef, y);
+        if (n == null) {
+            return Ayar.sec(c, "Ekranda bulamadım ", "Not on screen ") + Ses.hitap(c);
+        }
+        String etiket = e.etiket(n);
+        String kucuk = " " + etiket.toLowerCase(y);
+        for (String r : RISKLI) {
+            if (kucuk.contains(" " + r)) {
+                String yazi = sonYazilan.isEmpty() ? ""
+                        : Ayar.sec(c, " Yazılan: ", " Text: ") + sonYazilan + ".";
+                return onayIste(c, aciklama + " " + etiket + yazi
+                        + Ayar.sec(c, " Basayım mı?", " Shall I press it?"), () -> {
+                    ErisimServisi s = ErisimServisi.aktif;
+                    AccessibilityNodeInfo m = s == null ? null : s.hedefBul(hedef, y);
+                    if (m != null && s.etiket(m).equals(etiket)) s.tikla(m);
+                });
+            }
+        }
+        return e.tikla(n) ? null
+                : Ayar.sec(c, "Dokunamadım ", "Could not tap ") + Ses.hitap(c);
+    }
+
+    /** Komutu yapar ve cevabı döndürür; yapay zekaya bırakılacaksa null. */
     static String calistir(Context c, String soylenen) {
         Locale y = Ayar.yerel(c);
         String ham = soylenen.replaceAll("[?!,.](?=\\s|$)", "").trim();
@@ -40,10 +83,12 @@ public class Komut {
         String tamam = Ayar.sec(c, "Tamam ", "Okay ") + h;
 
         if (onayBekleyen != null) {
-            String hedef = onayBekleyen;
+            Runnable is = onayBekleyen;
             onayBekleyen = null;
             if (temiz.equals("evet") || temiz.equals("yes")) {
-                return dokun(c, hedef);
+                is.run();
+                sonYazilan = "";
+                return tamam;
             }
             return Ayar.sec(c, "Vazgeçtim ", "Cancelled ") + h;
         }
@@ -59,6 +104,9 @@ public class Komut {
             Isim.yaz(c, grup(m));
             return Ayar.sec(c, "Adımı değiştirdim ", "Name changed ") + h;
         }
+
+        // Uzun, serbest cümleler doğrudan yapay zekaya gider.
+        if (Zeka.acik(c) && temiz.split("\\s+").length > 4) return null;
 
         ErisimServisi e = ErisimServisi.aktif;
         int global = 0;
@@ -93,15 +141,7 @@ public class Komut {
             else if (saga) e.kaydir(.15f, .5f, .85f, .5f);
             else if (gonder) return dokun(c, Ayar.sec(c, "gönder", "send"));
             else if (dokunma) {
-                String hedef = grup(dm).replaceAll("['’]\\p{L}+", "").trim();
-                for (String r : RISKLI) {
-                    if ((" " + hedef).contains(" " + r)) {
-                        onayBekleyen = hedef;
-                        return hedef + Ayar.sec(c, " için emin misin? Evet de.",
-                                ", are you sure? Say yes.");
-                    }
-                }
-                return dokun(c, hedef);
+                return dokun(c, grup(dm).replaceAll("['’]\\p{L}+", "").trim());
             } else {
                 int i = ym.group(1) != null ? 1 : 2;
                 String metin = ham.substring(ym.start(i), ym.end(i));
@@ -116,11 +156,8 @@ public class Komut {
     }
 
     private static String dokun(Context c, String hedef) {
-        ErisimServisi e = ErisimServisi.aktif;
-        if (e != null && e.dokun(hedef, Ayar.yerel(c))) {
-            return Ayar.sec(c, "Tamam ", "Okay ") + Ses.hitap(c);
-        }
-        return Ayar.sec(c, "Ekranda bulamadım ", "Not on screen ") + Ses.hitap(c);
+        String cevap = guvenliDokun(c, hedef, "");
+        return cevap != null ? cevap : Ayar.sec(c, "Tamam ", "Okay ") + Ses.hitap(c);
     }
 
     private static String grup(Matcher m) {
@@ -165,7 +202,17 @@ public class Komut {
             return adres(c, "https://www.google.com/search?q=" + Uri.encode(kalan));
         }
 
-        String aranan = sade(youtube ? "youtube" : google ? "google" : kalan);
+        String acilan = uygulamaAc(c, youtube ? "youtube" : google ? "google" : kalan);
+        if (acilan == null) {
+            if (Zeka.acik(c)) return null;
+            return Ayar.sec(c, "Anlayamadım ", "I did not get that ") + Ses.hitap(c);
+        }
+        return acilan + Ayar.sec(c, " açılıyor ", " opening ") + Ses.hitap(c);
+    }
+
+    /** Açtığı uygulamanın adını döndürür; bulamazsa null. */
+    static String uygulamaAc(Context c, String ad) {
+        String aranan = sade(ad);
         PackageManager pm = c.getPackageManager();
         Intent ana = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         String paket = null;
@@ -183,21 +230,25 @@ public class Komut {
                 enUzun = etiket.length();
             }
         }
-        if (paket == null) {
-            return Ayar.sec(c, "Anlayamadım ", "I did not get that ") + Ses.hitap(c);
-        }
+        if (paket == null) return null;
         c.startActivity(pm.getLaunchIntentForPackage(paket)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        return bulunan + Ayar.sec(c, " açılıyor ", " opening ") + Ses.hitap(c);
+        return bulunan;
     }
 
-    private static String adres(Context c, String url) {
+    static boolean urlAc(Context c, String url) {
         try {
             c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            return Ayar.sec(c, "Açıyorum ", "Opening ") + Ses.hitap(c);
+            return true;
         } catch (Exception e) {
-            return Ayar.sec(c, "Açamadım ", "Could not open ") + Ses.hitap(c);
+            return false;
         }
+    }
+
+    private static String adres(Context c, String url) {
+        return urlAc(c, url)
+                ? Ayar.sec(c, "Açıyorum ", "Opening ") + Ses.hitap(c)
+                : Ayar.sec(c, "Açamadım ", "Could not open ") + Ses.hitap(c);
     }
 }

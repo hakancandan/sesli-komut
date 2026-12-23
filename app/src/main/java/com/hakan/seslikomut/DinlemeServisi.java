@@ -82,6 +82,8 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     private void isimBekle() {
         sohbet = false;
         tur++;
+        Komut.iptal();
+        Zeka.iptal();
         tanimaKapat();
         panelGizle();
         if (model == null || ses != null) return;
@@ -151,7 +153,17 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     isimBekle();
                     return;
                 }
-                soyle(Komut.calistir(DinlemeServisi.this, s.get(0)));
+                String cevap = Komut.calistir(DinlemeServisi.this, s.get(0));
+                if (cevap != null) {
+                    soyle(cevap);
+                    return;
+                }
+                tanimaKapat();
+                if (reaktor != null) reaktor.guc(5f);
+                int benim = ++tur;
+                Zeka.baslat(DinlemeServisi.this, s.get(0), soz -> {
+                    if (benim == tur && sohbet) soyle(soz);
+                });
             }
             @Override public void onError(int hata) {
                 if (bu != tur) return;
@@ -224,6 +236,8 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     public void onDestroy() {
         tur++;
         sohbet = false;
+        Komut.iptal();
+        Zeka.iptal();
         voskKapat();
         tanimaKapat();
         panelGizle();

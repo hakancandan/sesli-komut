@@ -22,6 +22,7 @@
     </queries>
 
     <application
+        android:allowBackup="false"
         android:label="Sesli Komut"
         android:theme="@android:style/Theme.DeviceDefault">
         <activity

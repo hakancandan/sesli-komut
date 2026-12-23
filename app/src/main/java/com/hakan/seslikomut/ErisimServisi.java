@@ -37,12 +37,21 @@ public class ErisimServisi extends AccessibilityService {
                 .build(), null, null);
     }
 
-    boolean dokun(String aranan, Locale yerel) {
+    AccessibilityNodeInfo hedefBul(String aranan, Locale yerel) {
         AccessibilityNodeInfo kok = getRootInActiveWindow();
-        if (kok == null) return false;
-        AccessibilityNodeInfo n = bul(kok, aranan.toLowerCase(yerel), yerel, true);
-        if (n == null) n = bul(kok, aranan.toLowerCase(yerel), yerel, false);
-        if (n == null) return false;
+        String a = aranan.toLowerCase(yerel).trim();
+        if (kok == null || a.isEmpty()) return null;
+        AccessibilityNodeInfo n = bul(kok, a, yerel, true);
+        return n != null ? n : bul(kok, a, yerel, false);
+    }
+
+    /** Dokunulacak öğenin üzerinde yazanlar (onay gerekip gerekmediği için). */
+    String etiket(AccessibilityNodeInfo n) {
+        return (n.getText() == null ? "" : n.getText() + " ")
+                + (n.getContentDescription() == null ? "" : n.getContentDescription());
+    }
+
+    boolean tikla(AccessibilityNodeInfo n) {
         for (AccessibilityNodeInfo p = n; p != null; p = p.getParent()) {
             if (p.isClickable()) {
                 return p.performAction(AccessibilityNodeInfo.ACTION_CLICK);
@@ -55,6 +64,35 @@ public class ErisimServisi extends AccessibilityService {
         return dispatchGesture(new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(yol, 0, 60))
                 .build(), null, null);
+    }
+
+    /** Ekrandaki yazılar; banka ve cüzdan uygulamalarında null. */
+    String ekran() {
+        AccessibilityNodeInfo kok = getRootInActiveWindow();
+        if (kok == null) return "(boş)";
+        String paket = String.valueOf(kok.getPackageName()).toLowerCase(Locale.ROOT);
+        if (paket.matches(".*(bank|iscep|garanti|ziraat|ykb|finans|enpara|papara|wallet).*")) {
+            return null;
+        }
+        StringBuilder b = new StringBuilder("uygulama paketi: " + paket + "\n");
+        dok(kok, b, new int[]{0});
+        return b.toString();
+    }
+
+    private void dok(AccessibilityNodeInfo n, StringBuilder b, int[] adet) {
+        if (adet[0] >= 80) return;
+        if (n.isVisibleToUser() && !n.isPassword()) {
+            String s = etiket(n).replace('\n', ' ').trim();
+            if (s.length() > 80) s = s.substring(0, 80);
+            if (!s.isEmpty() || n.isEditable()) {
+                b.append(n.isEditable() ? "[yazı kutusu] " : "- ").append(s).append('\n');
+                adet[0]++;
+            }
+        }
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            if (c != null) dok(c, b, adet);
+        }
     }
 
     private AccessibilityNodeInfo bul(AccessibilityNodeInfo n, String aranan,
