@@ -3,6 +3,7 @@ package com.hakan.seslikomut;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.SystemClock;
 import android.view.View;
@@ -11,6 +12,7 @@ import android.view.View;
 public class ReaktorView extends View {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
+    private final Path yol = new Path();
     private final long dogum = SystemClock.uptimeMillis();
     private final int renk;
     private float guc = 1f;
@@ -56,11 +58,30 @@ public class ReaktorView extends View {
         c.drawCircle(x, y, R * .98f, p);
         c.drawCircle(x, y, R * .42f, p);
 
-        halka(c, x, y, R * .56f, R * .03f, 40, 3, -t * 12 * hizli);
-        halka(c, x, y, R * .70f, R * .16f, 10, 26, t * 30 * guc * hizli);
+        dalga(c, x, y, R * .54f, R * .012f, 6, t * 1.3f, 0xEE);
+        dalga(c, x, y, R * .66f, R * .010f, 5, -t * 1.0f, 0x99);
+        dalga(c, x, y, R * .76f, R * .014f, 4, t * .7f, 0x66);
         halka(c, x, y, R * .86f, R * .04f, 3, 80, -t * 60 * guc * hizli);
         halka(c, x, y, R * .93f, R * .025f, 72, 1.5f, t * 6);
         postInvalidateOnAnimation();
+    }
+
+    /** Sesle birlikte kabaran dalgalı halka. */
+    private void dalga(Canvas c, float x, float y, float yari, float kalin,
+            int tepe, float faz, int saydamlik) {
+        float genlik = yari * (.025f + .015f * guc);
+        yol.rewind();
+        for (int i = 0; i <= 120; i++) {
+            double a = i * Math.PI * 2 / 120;
+            float d = yari + genlik * (float) Math.sin(a * tepe + faz * guc);
+            float px = x + d * (float) Math.cos(a), py = y + d * (float) Math.sin(a);
+            if (i == 0) yol.moveTo(px, py);
+            else yol.lineTo(px, py);
+        }
+        yol.close();
+        p.setStrokeWidth(kalin);
+        p.setColor(soluk(saydamlik));
+        c.drawPath(yol, p);
     }
 
     private void halka(Canvas c, float x, float y, float yari, float kalin,

@@ -4,14 +4,20 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Insets;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -46,12 +52,26 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Gunluk.ekranAcik = true;
+        if (sayfa.equals("ana")) ciz();
         if (!hazirMi()) return;
         servis("basla");
         if (getIntent().getBooleanExtra("konus", false)) {
             getIntent().removeExtra("konus");
             servis("konus");
         }
+    }
+
+    @Override
+    protected void onPause() {
+        Gunluk.ekranAcik = false;
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        Gunluk.dinleyen = null;
+        super.onDestroy();
     }
 
     @Override
@@ -75,35 +95,167 @@ public class MainActivity extends Activity {
     }
 
     private void ciz() {
+        Gunluk.dinleyen = null;
+        if (sayfa.equals("ana")) {
+            anaSayfa();
+            return;
+        }
         ekran = new LinearLayout(this);
         ekran.setOrientation(LinearLayout.VERTICAL);
         ekran.setPadding(48, 48, 48, 64);
         ScrollView kaydirma = new ScrollView(this);
-        kaydirma.setBackgroundColor(0xFF02080F);
-        kaydirma.setFitsSystemWindows(true);
-        kaydirma.setFillViewport(true);
         kaydirma.addView(ekran);
-        setContentView(kaydirma);
-
+        yerlestir(kaydirma);
         if (sayfa.equals("ayarlar")) ayarlar();
-        else if (sayfa.equals("rutinler")) rutinler();
-        else anaSayfa();
+        else rutinler();
+    }
+
+    /** Sistem çubukları ve klavye içeriğin üstüne binmesin. */
+    private void yerlestir(View icerik) {
+        FrameLayout kok = new FrameLayout(this);
+        kok.setBackgroundColor(0xFF02080F);
+        kok.addView(icerik);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            kok.setOnApplyWindowInsetsListener((v, ic) -> {
+                Insets i = ic.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        } else {
+            kok.setFitsSystemWindows(true);
+        }
+        setContentView(kok);
+    }
+
+    private int dp(int d) {
+        return (int) (d * getResources().getDisplayMetrics().density);
+    }
+
+    private TextView simge(String s, Runnable r) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(22);
+        t.setTextColor(Ayar.renk(this));
+        t.setGravity(Gravity.CENTER);
+        t.setOnClickListener(v -> r.run());
+        return t;
+    }
+
+    private GradientDrawable yuvarlak(int dolgu) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(dolgu);
+        g.setStroke(dp(1), (Ayar.renk(this) & 0xFFFFFF) | 0x66000000);
+        g.setCornerRadius(dp(28));
+        return g;
     }
 
     private void anaSayfa() {
-        baslik(Isim.oku(this).split(",")[0].trim().toUpperCase(Ayar.yerel(this)));
-        ReaktorView r = new ReaktorView(this);
-        r.setOnClickListener(v -> {
-            if (hazirMi()) servis("konus");
-            else mesaj("Önce Ayarlar'dan izinleri ver");
+        LinearLayout ana = new LinearLayout(this);
+        ana.setOrientation(LinearLayout.VERTICAL);
+        ana.setPadding(dp(16), dp(8), dp(16), dp(12));
+
+        LinearLayout ust = new LinearLayout(this);
+        ust.setGravity(Gravity.CENTER_VERTICAL);
+        TextView ad = new TextView(this);
+        ad.setText(Isim.oku(this).split(",")[0].trim().toUpperCase(Ayar.yerel(this)));
+        ad.setTextColor(0xFFFFFFFF);
+        ad.setTextSize(22);
+        ad.setLetterSpacing(.45f);
+        ust.addView(ad, new LinearLayout.LayoutParams(0, dp(48), 1));
+        ad.setGravity(Gravity.CENTER_VERTICAL);
+        ust.addView(simge("☰", () -> git("rutinler")),
+                new LinearLayout.LayoutParams(dp(48), dp(48)));
+        ust.addView(simge("⚙", () -> git("ayarlar")),
+                new LinearLayout.LayoutParams(dp(48), dp(48)));
+        ana.addView(ust);
+
+        ReaktorView reaktor = new ReaktorView(this);
+        reaktor.setOnClickListener(v -> konus());
+        ana.addView(reaktor, new LinearLayout.LayoutParams(-1, 0, 1.2f));
+
+        TextView durum = new TextView(this);
+        durum.setTextColor(Ayar.renk(this));
+        durum.setTextSize(16);
+        durum.setLetterSpacing(.45f);
+        durum.setGravity(Gravity.CENTER);
+        ana.addView(durum);
+
+        LinearLayout dokum = new LinearLayout(this);
+        dokum.setOrientation(LinearLayout.VERTICAL);
+        ScrollView kaydirma = new ScrollView(this);
+        kaydirma.setVerticalFadingEdgeEnabled(true);
+        kaydirma.setFadingEdgeLength(dp(60));
+        kaydirma.addView(dokum);
+        ana.addView(kaydirma, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout alt = new LinearLayout(this);
+        alt.setGravity(Gravity.CENTER_VERTICAL);
+        EditText giris = new EditText(this);
+        giris.setHint("Yaz…");
+        giris.setTextColor(0xFFFFFFFF);
+        giris.setHintTextColor(0xFF607080);
+        giris.setSingleLine(true);
+        giris.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        giris.setPadding(dp(20), 0, dp(20), 0);
+        giris.setBackground(yuvarlak(0xFF06131F));
+        Runnable gonder = () -> {
+            String metin = giris.getText().toString().trim();
+            if (metin.isEmpty()) return;
+            if (!hazirMi()) {
+                mesaj("Önce Ayarlar'dan izinleri ver");
+                return;
+            }
+            giris.setText("");
+            startForegroundService(new Intent(this, DinlemeServisi.class)
+                    .setAction("yazi").putExtra("metin", metin));
+        };
+        giris.setOnEditorActionListener((v, kod, olay) -> {
+            gonder.run();
+            return true;
         });
-        int boy = (int) (320 * getResources().getDisplayMetrics().density);
-        ekran.addView(r, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, boy));
-        yazi(!hazirMi() ? "İzinler eksik: Ayarlar'a gir"
-                : "Konuşmak için reaktöre dokun").setGravity(Gravity.CENTER);
-        dugme("RUTİNLER", () -> git("rutinler"));
-        dugme("AYARLAR", () -> git("ayarlar"));
+        alt.addView(giris, new LinearLayout.LayoutParams(0, dp(52), 1));
+        TextView ok = simge("➤", gonder);
+        ok.setBackground(yuvarlak(0xFF06131F));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        lp.leftMargin = dp(8);
+        alt.addView(ok, lp);
+        TextView mikrofon = simge("🎤", this::konus);
+        mikrofon.setBackground(yuvarlak(Ayar.renk(this)));
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(dp(60), dp(60));
+        lp2.leftMargin = dp(8);
+        alt.addView(mikrofon, lp2);
+        ana.addView(alt);
+        yerlestir(ana);
+
+        Runnable yenile = () -> {
+            durum.setText(hazirMi() ? Gunluk.durum : "İZİN GEREKLİ");
+            reaktor.guc(Gunluk.durum.equals("DİNLİYOR") ? 3f
+                    : Gunluk.durum.equals("KONUŞUYOR") ? 4f
+                    : Gunluk.durum.equals("DÜŞÜNÜYOR") ? 5f : 1f);
+            dokum.removeAllViews();
+            int n = Gunluk.satirlar.size();
+            for (int i = 0; i < n; i++) {
+                Gunluk.Satir s = Gunluk.satirlar.get(i);
+                TextView t = new TextView(this);
+                t.setText(s.metin);
+                t.setTextSize(s.benim ? 15 : 17);
+                t.setTextColor(s.benim ? 0xFF7A8A99 : 0xFFFFFFFF);
+                t.setAlpha(Math.max(.25f, 1f - (n - 1 - i) * .18f));
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(0, dp(6), 0, dp(6));
+                dokum.addView(t);
+            }
+            kaydirma.post(() -> kaydirma.fullScroll(View.FOCUS_DOWN));
+        };
+        Gunluk.dinleyen = yenile;
+        yenile.run();
+    }
+
+    private void konus() {
+        if (hazirMi()) servis("konus");
+        else mesaj("Önce Ayarlar'dan izinleri ver");
     }
 
     private void ayarlar() {

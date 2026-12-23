@@ -75,6 +75,9 @@ public class DinlemeServisi extends Service implements RecognitionListener {
             stopSelf();
         } else if (is.equals("konus")) {
             sohbetBaslat();
+        } else if (is.equals("yazi")) {
+            String metin = intent.getStringExtra("metin");
+            if (metin != null) yaziIsle(metin);
         }
         return START_NOT_STICKY;
     }
@@ -84,8 +87,14 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         tur++;
         Komut.iptal();
         Zeka.iptal();
+        voskBasla();
+    }
+
+    private void voskBasla() {
+        sohbet = false;
         tanimaKapat();
         panelGizle();
+        Gunluk.durum("BEKLİYOR");
         if (model == null || ses != null) return;
         try {
             rec = new Recognizer(model, 16000.0f);
@@ -111,6 +120,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     private void sohbetBaslat() {
         if (sohbet) return;
         sohbet = true;
+        Komut.iptal();
         voskKapat();
         panelGoster();
         soyle(Ayar.sec(this, "Buyur ", "Yes ") + Ses.hitap(this));
@@ -121,14 +131,19 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         int bu = ++tur;
         tanimaKapat();
         if (reaktor != null) reaktor.guc(2.5f);
+        Gunluk.ekle(false, metin);
+        Gunluk.durum("KONUŞUYOR");
         Ses.soyle(this, metin, () -> {
-            if (bu == tur && sohbet) dinle();
+            if (bu != tur) return;
+            if (sohbet) dinle();
+            else voskBasla();
         });
     }
 
     private void dinle() {
         tanimaKapat();
         if (reaktor != null) reaktor.guc(1f);
+        Gunluk.durum("DİNLİYOR");
         int bu = ++tur;
         Runnable zamanAsimi = () -> {
             if (bu == tur) isimBekle();
@@ -153,29 +168,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     isimBekle();
                     return;
                 }
-                String istek = s.get(0);
-                String rutin = Komut.onayBekliyor() ? null
-                        : Rutin.bul(DinlemeServisi.this, istek);
-                if (rutin != null && !Zeka.acik(DinlemeServisi.this)) {
-                    soyle("Rutinler için yapay zeka anahtarı gerekli");
-                    return;
-                }
-                if (rutin != null) {
-                    istek = "Şu rutinin tüm adımlarını sırayla yap, hepsi bitmeden bitir "
-                            + "true yapma, sonunda bitti ile söyle: " + rutin;
-                }
-                String cevap = rutin != null ? null
-                        : Komut.calistir(DinlemeServisi.this, istek);
-                if (cevap != null) {
-                    soyle(cevap);
-                    return;
-                }
-                tanimaKapat();
-                if (reaktor != null) reaktor.guc(5f);
-                int benim = ++tur;
-                Zeka.baslat(DinlemeServisi.this, istek, soz -> {
-                    if (benim == tur && sohbet) soyle(soz);
-                });
+                isle(s.get(0));
             }
             @Override public void onError(int hata) {
                 if (bu != tur) return;
@@ -198,6 +191,42 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         ana.postDelayed(zamanAsimi, SESSIZLIK);
     }
 
+    /** Klavyeden yazılan komut: cevaplar, sonra mikrofonu açmadan beklemeye döner. */
+    private void yaziIsle(String metin) {
+        sohbet = false;
+        tur++;
+        voskKapat();
+        tanimaKapat();
+        panelGizle();
+        isle(metin);
+    }
+
+    private void isle(String metin) {
+        Gunluk.ekle(true, metin);
+        String istek = metin;
+        String rutin = Komut.onayBekliyor() ? null : Rutin.bul(this, istek);
+        if (rutin != null && !Zeka.acik(this)) {
+            soyle("Rutinler için yapay zeka anahtarı gerekli");
+            return;
+        }
+        if (rutin != null) {
+            istek = "Şu rutinin tüm adımlarını sırayla yap, hepsi bitmeden bitir "
+                    + "true yapma, sonunda bitti ile söyle: " + rutin;
+        }
+        String cevap = rutin != null ? null : Komut.calistir(this, istek);
+        if (cevap != null) {
+            soyle(cevap);
+            return;
+        }
+        tanimaKapat();
+        if (reaktor != null) reaktor.guc(5f);
+        Gunluk.durum("DÜŞÜNÜYOR");
+        int benim = ++tur;
+        Zeka.baslat(this, istek, soz -> {
+            if (benim == tur) soyle(soz);
+        });
+    }
+
     private void tanimaKapat() {
         if (tanima != null) {
             tanima.destroy();
@@ -206,7 +235,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     }
 
     private void panelGoster() {
-        if (reaktor != null) return;
+        if (reaktor != null || Gunluk.ekranAcik) return;
         int boy = (int) (140 * getResources().getDisplayMetrics().density);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(boy, boy,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -253,6 +282,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         voskKapat();
         tanimaKapat();
         panelGizle();
+        Gunluk.durum("KAPALI");
         super.onDestroy();
     }
 
