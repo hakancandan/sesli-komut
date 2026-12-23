@@ -153,7 +153,19 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     isimBekle();
                     return;
                 }
-                String cevap = Komut.calistir(DinlemeServisi.this, s.get(0));
+                String istek = s.get(0);
+                String rutin = Komut.onayBekliyor() ? null
+                        : Rutin.bul(DinlemeServisi.this, istek);
+                if (rutin != null && !Zeka.acik(DinlemeServisi.this)) {
+                    soyle("Rutinler için yapay zeka anahtarı gerekli");
+                    return;
+                }
+                if (rutin != null) {
+                    istek = "Şu rutinin tüm adımlarını sırayla yap, hepsi bitmeden bitir "
+                            + "true yapma, sonunda bitti ile söyle: " + rutin;
+                }
+                String cevap = rutin != null ? null
+                        : Komut.calistir(DinlemeServisi.this, istek);
                 if (cevap != null) {
                     soyle(cevap);
                     return;
@@ -161,7 +173,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                 tanimaKapat();
                 if (reaktor != null) reaktor.guc(5f);
                 int benim = ++tur;
-                Zeka.baslat(DinlemeServisi.this, s.get(0), soz -> {
+                Zeka.baslat(DinlemeServisi.this, istek, soz -> {
                     if (benim == tur && sohbet) soyle(soz);
                 });
             }

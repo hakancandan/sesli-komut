@@ -17,6 +17,18 @@ public class Ayar {
         return ingilizce(c) ? Locale.US : new Locale("tr", "TR");
     }
 
+    static final String[] TEMALAR = {"Turkuaz", "Altın", "Kırmızı", "Yeşil", "Mor"};
+    private static final int[] RENKLER = {
+            0xFF00E5FF, 0xFFFFC233, 0xFFFF4D5E, 0xFF3CFF9E, 0xFFB57BFF};
+
+    static int tema(Context c) {
+        return al(c).getInt("tema", 0) % RENKLER.length;
+    }
+
+    static int renk(Context c) {
+        return RENKLER[tema(c)];
+    }
+
     static String sec(Context c, String tr, String en) {
         return ingilizce(c) ? en : tr;
     }
